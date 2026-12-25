@@ -1,0 +1,225 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== Shared Primitives =====
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'ard9cj@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // ===== Validation Blueprints =====
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'tier',
+          'status', 'credits', 'totalUsed', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'role', 'tier',
+          'status', 'credits', 'totalUsed', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.role is string && data.role in ['user', 'admin']
+        && data.tier is string && data.tier in ['free', 'member', 'vip']
+        && data.status is string && data.status in ['active', 'suspended']
+        && data.credits is int && data.credits >= 0 && data.credits <= 1000000
+        && data.totalUsed is int && data.totalUsed >= 0 && data.totalUsed <= 10000000
+        && data.note is string && data.note.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isAllowedStarterCredits(credits) {
+      return exists(/databases/$(database)/documents/settings/quota)
+        ? credits <= get(/databases/$(database)/documents/settings/quota).data.freeStarterCredits
+        : credits <= 30;
+    }
+
+    function isValidSelfUserCreate(data, uid) {
+      return isVerifiedUser()
+        && isOwner(uid)
+        && data.email == request.auth.token.email
+        && data.status == 'active'
+        && data.totalUsed == 0
+        && data.note == ''
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && (
+          isBootstrappedAdmin()
+            ? (data.role == 'admin' && data.tier == 'vip' && data.credits >= 0 && data.credits <= 1000000)
+            : (data.role == 'user' && data.tier == 'free' && isAllowedStarterCredits(data.credits))
+        );
+    }
+
+    function isUserProfileSyncAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+    }
+
+    function isUserCreditDeductAction() {
+      return existing().status == 'active'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'totalUsed', 'updatedAt'])
+        && incoming().credits < existing().credits
+        && incoming().credits >= 0
+        && (existing().credits - incoming().credits) <= 100
+        && incoming().totalUsed == existing().totalUsed + (existing().credits - incoming().credits)
+        && incoming().updatedAt == request.time;
+    }
+
+    function isAdminUserUpdateAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+          'tier', 'role', 'status', 'credits', 'totalUsed', 'note', 'displayName', 'photoURL', 'updatedAt'
+        ])
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+    }
+
+    function isValidUsageLog(data, uid, logId) {
+      return data.keys().hasAll(['id', 'uid', 'action', 'cost', 'balanceAfter', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'action', 'cost', 'balanceAfter', 'detail', 'createdAt'])
+        && isValidId(data.id) && data.id == logId
+        && isValidId(data.uid) && data.uid == uid
+        && data.action is string && data.action in ['analyze', 'tts', 'tts_batch', 'suggest_sfx', 'phonetic_dict', 'admin_adjust']
+        && data.cost is int && data.cost >= -1000000 && data.cost <= 1000000
+        && data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 1000000
+        && data.detail is string && data.detail.size() <= 200
+        && data.createdAt == request.time;
+    }
+
+    function isValidQuotaSettings(data, settingId) {
+      return settingId == 'quota'
+        && data.keys().hasAll([
+          'id', 'freeStarterCredits', 'memberDefaultCredits', 'vipDefaultCredits',
+          'costAnalyze', 'costTts', 'costTtsBatch', 'costSuggestSfx', 'costPhoneticDict',
+          'contactNote', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'freeStarterCredits', 'memberDefaultCredits', 'vipDefaultCredits',
+          'costAnalyze', 'costTts', 'costTtsBatch', 'costSuggestSfx', 'costPhoneticDict',
+          'contactNote', 'updatedAt'
+        ])
+        && data.id == 'quota'
+        && data.freeStarterCredits is int && data.freeStarterCredits >= 0 && data.freeStarterCredits <= 10000
+        && data.memberDefaultCredits is int && data.memberDefaultCredits >= 0 && data.memberDefaultCredits <= 100000
+        && data.vipDefaultCredits is int && data.vipDefaultCredits >= 0 && data.vipDefaultCredits <= 1000000
+        && data.costAnalyze is int && data.costAnalyze >= 0 && data.costAnalyze <= 100
+        && data.costTts is int && data.costTts >= 0 && data.costTts <= 100
+        && data.costTtsBatch is int && data.costTtsBatch >= 0 && data.costTtsBatch <= 100
+        && data.costSuggestSfx is int && data.costSuggestSfx >= 0 && data.costSuggestSfx <= 100
+        && data.costPhoneticDict is int && data.costPhoneticDict >= 0 && data.costPhoneticDict <= 100
+        && data.contactNote is string && data.contactNote.size() <= 240
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid) && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt == request.time;
+    }
+
+    // ===== Collection Rules =====
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (isOwner(uid) || isAdmin());
+      allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && isValidSelfUserCreate(incoming(), uid);
+
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && isAdminUserUpdateAction())
+          || (isOwner(uid) && isUserProfileSyncAction())
+          || (isOwner(uid) && isUserCreditDeductAction())
+        );
+
+      allow delete: if false;
+
+      match /usageLogs/{logId} {
+        allow get: if isValidId(uid) && isValidId(logId) && isSignedIn() && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && isSignedIn() && (isAdmin() || (isOwner(uid) && resource.data.uid == request.auth.uid));
+
+        allow create: if isValidId(uid)
+          && isValidId(logId)
+          && isVerifiedUser()
+          && isValidUsageLog(incoming(), uid, logId)
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && (
+            isAdmin()
+            || (
+              isOwner(uid)
+              && incoming().action != 'admin_adjust'
+              && incoming().cost >= 0
+              && incoming().cost <= 100
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'quota' && isSignedIn();
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && isAdmin()
+        && isValidQuotaSettings(incoming(), settingId);
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (isOwner(uid) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(uid) && isBootstrappedAdmin() && isValidAdminRecord(incoming(), uid);
+      allow update: if false;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+  }
+}

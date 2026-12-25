@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile with membership tier, credit wallet balance, and cumulative usage.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google account email address (PII, owner/admin only)."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name shown in header and admin table."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Google profile avatar URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "Authorization role."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["free", "member", "vip"],
+          "description": "Membership tier assigned to the user."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "description": "Account access status."
+        },
+        "credits": {
+          "type": "integer",
+          "description": "Remaining AI credit wallet balance (0 to 1000000)."
+        },
+        "totalUsed": {
+          "type": "integer",
+          "description": "Cumulative AI credits consumed (0 to 10000000)."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional admin note for account management."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest account update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "role",
+        "tier",
+        "status",
+        "credits",
+        "totalUsed",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsageLog": {
+      "title": "UsageLog",
+      "description": "Immutable audit record of AI credit consumption or admin credit adjustment.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Log document ID."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID matching parent user document."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "analyze",
+            "tts",
+            "tts_batch",
+            "suggest_sfx",
+            "phonetic_dict",
+            "admin_adjust"
+          ],
+          "description": "Action type that caused the credit change."
+        },
+        "cost": {
+          "type": "integer",
+          "description": "Positive credits deducted or negative/zero for admin adjustments."
+        },
+        "balanceAfter": {
+          "type": "integer",
+          "description": "User credit balance immediately after this action."
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Short Vietnamese summary of the operation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when logged."
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "action",
+        "cost",
+        "balanceAfter",
+        "detail",
+        "createdAt"
+      ]
+    },
+    "QuotaSettings": {
+      "title": "QuotaSettings",
+      "description": "Global credit defaults per membership tier and point cost per AI feature.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["quota"],
+          "description": "Singleton settings identifier."
+        },
+        "freeStarterCredits": {
+          "type": "integer",
+          "description": "Starter credits granted to new Free users (0..10000)."
+        },
+        "memberDefaultCredits": {
+          "type": "integer",
+          "description": "Default credit allotment for Member tier (0..100000)."
+        },
+        "vipDefaultCredits": {
+          "type": "integer",
+          "description": "Default credit allotment for VIP tier (0..1000000)."
+        },
+        "costAnalyze": {
+          "type": "integer",
+          "description": "Credit cost per story analysis chunk (0..100)."
+        },
+        "costTts": {
+          "type": "integer",
+          "description": "Credit cost per single AI TTS request (0..100)."
+        },
+        "costTtsBatch": {
+          "type": "integer",
+          "description": "Credit cost per batched character AI TTS take (0..100)."
+        },
+        "costSuggestSfx": {
+          "type": "integer",
+          "description": "Credit cost per episode AI SFX suggestion (0..100)."
+        },
+        "costPhoneticDict": {
+          "type": "integer",
+          "description": "Credit cost per AI phonetic dictionary scan (0..100)."
+        },
+        "contactNote": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Instruction shown to users when requesting more credits."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last settings update."
+        }
+      },
+      "required": [
+        "id",
+        "freeStarterCredits",
+        "memberDefaultCredits",
+        "vipDefaultCredits",
+        "costAnalyze",
+        "costTts",
+        "costTtsBatch",
+        "costSuggestSfx",
+        "costPhoneticDict",
+        "contactNote",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit trusted admin marker document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles and credit wallets (owner or admin read only)."
+    },
+    "/users/{uid}/usageLogs/{logId}": {
+      "schema": { "$ref": "#/entities/UsageLog" },
+      "description": "Immutable AI credit consumption and admin adjustment history per user."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/QuotaSettings" },
+      "description": "Global credit schedule and tier defaults (singleton doc id 'quota')."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup documents managed only by bootstrapped owner."
+    }
+  }
+}

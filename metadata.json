@@ -1,0 +1,6 @@
+{
+  "name": "Thanh Văn — Đọc Truyện Đa Nhân Vật",
+  "description": "Ứng dụng đọc truyện đa nhân vật với giọng đọc tự nhiên có lấy hơi, nhấn nhá cảm xúc và giao diện trang sách cổ điển.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
